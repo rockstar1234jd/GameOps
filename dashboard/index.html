@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GameOps — Telemetry &amp; Control Plane</title>
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="shell">
+    <header class="topbar">
+        <div class="brand">
+            <span class="brand-mark">GO</span>
+            <div>
+                <h1>GameOps Control Plane</h1>
+                <p class="subtitle">Microservice Health, Deployment Version &amp; Live API Console</p>
+            </div>
+        </div>
+        <div class="topbar-actions">
+            <span id="last-refresh" class="meta-pill">Last sync: —</span>
+            <button id="refresh-all" class="btn btn-primary" type="button">Refresh Telemetry</button>
+        </div>
+    </header>
+
+    <section class="card auth-bar">
+        <div class="auth-inputs">
+            <label>
+                <span>Bearer JWT</span>
+                <input id="jwt-input" type="password" placeholder="Paste HS256/RS256 Bearer JWT or generate dev token below">
+            </label>
+            <label>
+                <span>Dev Secret (local HS256)</span>
+                <input id="dev-secret" type="password" value="dev-only-change-me-gameops-jwt-secret-key-2026">
+            </label>
+            <label>
+                <span>Player UUID (`sub`)</span>
+                <input id="dev-sub" type="text" value="11111111-1111-4111-8111-111111111111">
+            </label>
+        </div>
+        <div class="auth-buttons">
+            <button id="gen-player-jwt" class="btn btn-secondary" type="button">Sign Player JWT</button>
+            <button id="gen-admin-jwt" class="btn btn-secondary" type="button">Sign Admin JWT</button>
+        </div>
+    </section>
+
+    <section class="grid-3" id="service-cards">
+        <article class="card service-card" data-service="player">
+            <div class="card-head">
+                <h2>Player Service</h2>
+                <span class="status-badge status-unknown">CHECKING</span>
+            </div>
+            <dl class="kv">
+                <div><dt>Version</dt><dd data-field="version">—</dd></div>
+                <div><dt>Readiness</dt><dd data-field="readiness">—</dd></div>
+                <div><dt>Latency</dt><dd data-field="latency">—</dd></div>
+            </dl>
+        </article>
+
+        <article class="card service-card" data-service="leaderboard">
+            <div class="card-head">
+                <h2>Leaderboard Service</h2>
+                <span class="status-badge status-unknown">CHECKING</span>
+            </div>
+            <dl class="kv">
+                <div><dt>Version</dt><dd data-field="version">—</dd></div>
+                <div><dt>Readiness</dt><dd data-field="readiness">—</dd></div>
+                <div><dt>Latency</dt><dd data-field="latency">—</dd></div>
+            </dl>
+        </article>
+
+        <article class="card service-card" data-service="session">
+            <div class="card-head">
+                <h2>Session Service</h2>
+                <span class="status-badge status-unknown">CHECKING</span>
+            </div>
+            <dl class="kv">
+                <div><dt>Version</dt><dd data-field="version">—</dd></div>
+                <div><dt>Readiness</dt><dd data-field="readiness">—</dd></div>
+                <div><dt>Latency</dt><dd data-field="latency">—</dd></div>
+            </dl>
+        </article>
+    </section>
+
+    <section class="grid-2">
+        <article class="card">
+            <div class="card-head">
+                <h2>Live Leaderboard</h2>
+                <div class="inline-controls">
+                    <input id="lb-game" type="text" value="apex-arena" aria-label="Game ID">
+                    <input id="lb-season" type="number" value="1" min="1" aria-label="Season">
+                    <button id="load-lb" class="btn btn-secondary" type="button">Load Top 10</button>
+                </div>
+            </div>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                    <tr>
+                        <th>Rank</th>
+                        <th>Player ID</th>
+                        <th>Score</th>
+                        <th>Achieved At</th>
+                    </tr>
+                    </thead>
+                    <tbody id="lb-rows">
+                    <tr><td colspan="4" class="empty">Load leaderboard to view ranked entries.</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </article>
+
+        <article class="card">
+            <div class="card-head">
+                <h2>Quick API Operations</h2>
+            </div>
+            <div class="ops-stack">
+                <form id="create-player-form" class="inline-form">
+                    <input id="player-username" type="text" placeholder="Username (e.g. viper_01)" required>
+                    <button class="btn btn-primary" type="submit">Create Player</button>
+                </form>
+
+                <form id="submit-score-form" class="inline-form">
+                    <input id="score-event-id" type="text" placeholder="Event ID (auto if blank)">
+                    <input id="score-value" type="number" min="0" value="1500" required>
+                    <button class="btn btn-primary" type="submit">Submit Score</button>
+                </form>
+
+                <form id="session-form" class="inline-form">
+                    <input id="session-capacity" type="number" min="1" max="100" value="4" required>
+                    <button class="btn btn-primary" type="submit">Create Session</button>
+                    <input id="session-id-input" type="text" placeholder="Session UUID">
+                    <button id="join-session-btn" class="btn btn-secondary" type="button">Join</button>
+                    <button id="close-session-btn" class="btn btn-danger" type="button">Close</button>
+                </form>
+            </div>
+            <pre id="api-console" class="console">Ready. Sign a dev JWT above and execute an operation.</pre>
+        </article>
+    </section>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

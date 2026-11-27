@@ -1,0 +1,43 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gameops-dashboard
+  namespace: gameops-staging
+  labels:
+    app: gameops-dashboard
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: gameops-dashboard
+  template:
+    metadata:
+      labels:
+        app: gameops-dashboard
+    spec:
+      containers:
+        - name: dashboard
+          image: ghcr.io/gameops/dashboard:sha-local
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 80
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 150m
+              memory: 128Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gameops-dashboard
+  namespace: gameops-staging
+spec:
+  selector:
+    app: gameops-dashboard
+  ports:
+    - name: http
+      port: 80
+      targetPort: 80

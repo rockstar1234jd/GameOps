@@ -1,0 +1,33 @@
+groups:
+  - name: gameops-slo-alerts
+    rules:
+      - alert: GameOpsHigh5xxRate
+        expr: |
+          sum by (application) (rate(http_server_requests_seconds_count{status=~"5.."}[2m]))
+          /
+          clamp_min(sum by (application) (rate(http_server_requests_seconds_count[2m])), 0.001)
+          > 0.05
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "High 5xx error rate on {{ $labels.application }}"
+          description: "5xx rate exceeded 5% over the last 2 minutes."
+
+      - alert: GameOpsHighLatencyP95
+        expr: |
+          histogram_quantile(0.95, sum by (application, le) (rate(http_server_requests_seconds_bucket{uri!~"/actuator.*"}[2m]))) > 0.300
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "p95 latency above 300ms on {{ $labels.application }}"
+          description: "Request p95 latency exceeded 300ms target."
+
+      - alert: GameOpsServiceDown
+        expr: up == 0
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: "Scrape target {{ $labels.job }} is down"

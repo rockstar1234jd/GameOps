@@ -1,0 +1,83 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: player-service
+  namespace: gameops-staging
+  labels:
+    app: player-service
+spec:
+  replicas: 2
+  progressDeadlineSeconds: 60
+  revisionHistoryLimit: 5
+  selector:
+    matchLabels:
+      app: player-service
+  template:
+    metadata:
+      labels:
+        app: player-service
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/path: "/actuator/prometheus"
+        prometheus.io/port: "8081"
+    spec:
+      securityContext:
+        runAsNonRoot: true
+      containers:
+        - name: player-service
+          image: ghcr.io/gameops/player-service:sha-local
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8081
+          envFrom:
+            - configMapRef:
+                name: gameops-config
+          env:
+            - name: DB_URL
+              value: jdbc:postgresql://postgres:5432/player_db
+            - name: DB_USER
+              value: player_svc
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: gameops-secrets
+                  key: PLAYER_DB_PASSWORD
+            - name: GAMEOPS_JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: gameops-secrets
+                  key: GAMEOPS_JWT_SECRET
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: 8081
+            initialDelaySeconds: 15
+            periodSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: 8081
+            initialDelaySeconds: 25
+            periodSeconds: 10
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 150m
+              memory: 320Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: player-service
+  namespace: gameops-staging
+spec:
+  selector:
+    app: player-service
+  ports:
+    - name: http
+      port: 8081
+      targetPort: 8081

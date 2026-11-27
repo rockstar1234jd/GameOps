@@ -1,0 +1,19 @@
+# Incident 2 drill overlay: deploys an intentionally broken readiness probe on leaderboard-service
+# so Kubernetes fails the rollout within progressDeadlineSeconds (60s) while keeping existing pods serving.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: leaderboard-service
+  namespace: gameops-staging
+spec:
+  template:
+    spec:
+      containers:
+        - name: leaderboard-service
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/does-not-exist
+              port: 8082
+            initialDelaySeconds: 5
+            periodSeconds: 3
+            failureThreshold: 2

@@ -1,0 +1,93 @@
+name: CD — Publish GHCR Images & Deploy Staging
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  publish-ghcr:
+    name: Build & Push Immutable SHA Images to GHCR
+    runs-on: ubuntu-latest
+    outputs:
+      image_tag: ${{ steps.meta.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compute immutable SHA tag
+        id: meta
+        run: echo "tag=sha-${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push microservice & dashboard images
+        run: |
+          OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          TAG="${{ steps.meta.outputs.tag }}"
+
+          for pair in \
+            "player-service:services/player/Dockerfile:." \
+            "leaderboard-service:services/leaderboard/Dockerfile:." \
+            "session-service:services/session/Dockerfile:." \
+            "dashboard:dashboard/Dockerfile:./dashboard"; do
+            IFS=':' read -r name dockerfile ctx <<< "$pair"
+            docker build -f "$dockerfile" -t "ghcr.io/${OWNER}/gameops-${name}:${TAG}" "$ctx"
+            docker push "ghcr.io/${OWNER}/gameops-${name}:${TAG}"
+          done
+
+  deploy-staging-and-verify:
+    name: Deploy to Staging (Ephemeral Kind or Persistent K8s)
+    runs-on: ubuntu-latest
+    needs: publish-ghcr
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Create ephemeral staging kind cluster (fallback when no persistent cluster secret)
+        if: ${{ secrets.STAGING_KUBECONFIG == '' }}
+        uses: helm/kind-action@v1.10.0
+        with:
+          cluster_name: gameops-staging
+
+      - name: Configure persistent staging kubeconfig (when provided)
+        if: ${{ secrets.STAGING_KUBECONFIG != '' }}
+        run: |
+          mkdir -p ~/.kube
+          echo "${{ secrets.STAGING_KUBECONFIG }}" | base64 -d > ~/.kube/config
+
+      - name: Deploy immutable SHA revision & run smoke tests
+        env:
+          IMAGE_TAG: ${{ needs.publish-ghcr.outputs.image_tag }}
+          REPO_OWNER: ${{ github.repository_owner }}
+        run: |
+          OWNER=$(echo "$REPO_OWNER" | tr '[:upper:]' '[:lower:]')
+          kubectl apply -f infra/k8s/base/namespace.yaml
+
+          if ! kubectl -n gameops-staging get secret gameops-secrets >/dev/null 2>&1; then
+            kubectl -n gameops-staging create secret generic gameops-secrets \
+              --from-literal=GAMEOPS_JWT_SECRET="${{ secrets.STAGING_JWT_SECRET || 'ephemeral-cd-jwt-secret-key-32bytes-min' }}" \
+              --from-literal=POSTGRES_PASSWORD="cd-ephemeral-pg-pass" \
+              --from-literal=PLAYER_DB_PASSWORD="cd-ephemeral-player-pass" \
+              --from-literal=LEADERBOARD_DB_PASSWORD="cd-ephemeral-lb-pass" \
+              --from-literal=SESSION_DB_PASSWORD="cd-ephemeral-session-pass"
+          fi
+
+          sed -i "s|ghcr.io/gameops/player-service:sha-local|ghcr.io/${OWNER}/gameops-player-service:${IMAGE_TAG}|g" infra/k8s/base/player.yaml
+          sed -i "s|ghcr.io/gameops/leaderboard-service:sha-local|ghcr.io/${OWNER}/gameops-leaderboard-service:${IMAGE_TAG}|g" infra/k8s/base/leaderboard.yaml
+          sed -i "s|ghcr.io/gameops/session-service:sha-local|ghcr.io/${OWNER}/gameops-session-service:${IMAGE_TAG}|g" infra/k8s/base/session.yaml
+          sed -i "s|ghcr.io/gameops/dashboard:sha-local|ghcr.io/${OWNER}/gameops-dashboard:${IMAGE_TAG}|g" infra/k8s/base/dashboard.yaml
+
+          kubectl apply -k infra/k8s/base
+          kubectl -n gameops-staging rollout status statefulset/postgres --timeout=120s
+          kubectl -n gameops-staging rollout status deployment/player-service --timeout=120s
+          kubectl -n gameops-staging rollout status deployment/leaderboard-service --timeout=120s
+          kubectl -n gameops-staging rollout status deployment/session-service --timeout=120s
+
+          bash scripts/smoke-test-k8s.sh

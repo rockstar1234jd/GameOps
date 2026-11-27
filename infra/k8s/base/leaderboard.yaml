@@ -1,0 +1,83 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: leaderboard-service
+  namespace: gameops-staging
+  labels:
+    app: leaderboard-service
+spec:
+  replicas: 2
+  progressDeadlineSeconds: 60
+  revisionHistoryLimit: 5
+  selector:
+    matchLabels:
+      app: leaderboard-service
+  template:
+    metadata:
+      labels:
+        app: leaderboard-service
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/path: "/actuator/prometheus"
+        prometheus.io/port: "8082"
+    spec:
+      securityContext:
+        runAsNonRoot: true
+      containers:
+        - name: leaderboard-service
+          image: ghcr.io/gameops/leaderboard-service:sha-local
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8082
+          envFrom:
+            - configMapRef:
+                name: gameops-config
+          env:
+            - name: DB_URL
+              value: jdbc:postgresql://postgres:5432/leaderboard_db
+            - name: DB_USER
+              value: leaderboard_svc
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: gameops-secrets
+                  key: LEADERBOARD_DB_PASSWORD
+            - name: GAMEOPS_JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: gameops-secrets
+                  key: GAMEOPS_JWT_SECRET
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: 8082
+            initialDelaySeconds: 15
+            periodSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: 8082
+            initialDelaySeconds: 25
+            periodSeconds: 10
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 200m
+              memory: 384Mi
+            limits:
+              cpu: 750m
+              memory: 640Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: leaderboard-service
+  namespace: gameops-staging
+spec:
+  selector:
+    app: leaderboard-service
+  ports:
+    - name: http
+      port: 8082
+      targetPort: 8082

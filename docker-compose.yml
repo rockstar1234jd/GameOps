@@ -1,0 +1,136 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-gameops_admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-dev-only-postgres-pass}
+      POSTGRES_DB: postgres
+      PLAYER_DB_USER: ${PLAYER_DB_USER:-player_svc}
+      PLAYER_DB_PASSWORD: ${PLAYER_DB_PASSWORD:-dev-only-player-pass}
+      LEADERBOARD_DB_USER: ${LEADERBOARD_DB_USER:-leaderboard_svc}
+      LEADERBOARD_DB_PASSWORD: ${LEADERBOARD_DB_PASSWORD:-dev-only-leaderboard-pass}
+      SESSION_DB_USER: ${SESSION_DB_USER:-session_svc}
+      SESSION_DB_PASSWORD: ${SESSION_DB_PASSWORD:-dev-only-session-pass}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./infra/postgres/init-dbs.sh:/docker-entrypoint-initdb.d/init-dbs.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-gameops_admin}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    profiles: ["redis"]
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  player-service:
+    build:
+      context: .
+      dockerfile: services/player/Dockerfile
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      DB_URL: jdbc:postgresql://postgres:5432/player_db
+      DB_USER: ${PLAYER_DB_USER:-player_svc}
+      DB_PASSWORD: ${PLAYER_DB_PASSWORD:-dev-only-player-pass}
+      GAMEOPS_JWT_SECRET: ${GAMEOPS_JWT_SECRET:-dev-only-change-me-gameops-jwt-secret-key-2026}
+      APP_VERSION: ${APP_VERSION:-1.0.0}
+    ports:
+      - "8081:8081"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8081/actuator/health/readiness || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+
+  leaderboard-service:
+    build:
+      context: .
+      dockerfile: services/leaderboard/Dockerfile
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      DB_URL: jdbc:postgresql://postgres:5432/leaderboard_db
+      DB_USER: ${LEADERBOARD_DB_USER:-leaderboard_svc}
+      DB_PASSWORD: ${LEADERBOARD_DB_PASSWORD:-dev-only-leaderboard-pass}
+      GAMEOPS_JWT_SECRET: ${GAMEOPS_JWT_SECRET:-dev-only-change-me-gameops-jwt-secret-key-2026}
+      REDIS_ENABLED: ${REDIS_ENABLED:-false}
+      REDIS_HOST: redis
+      APP_VERSION: ${APP_VERSION:-1.0.0}
+    ports:
+      - "8082:8082"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8082/actuator/health/readiness || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+
+  session-service:
+    build:
+      context: .
+      dockerfile: services/session/Dockerfile
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      DB_URL: jdbc:postgresql://postgres:5432/session_db
+      DB_USER: ${SESSION_DB_USER:-session_svc}
+      DB_PASSWORD: ${SESSION_DB_PASSWORD:-dev-only-session-pass}
+      GAMEOPS_JWT_SECRET: ${GAMEOPS_JWT_SECRET:-dev-only-change-me-gameops-jwt-secret-key-2026}
+      APP_VERSION: ${APP_VERSION:-1.0.0}
+    ports:
+      - "8083:8083"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8083/actuator/health/readiness || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+
+  dashboard:
+    build:
+      context: ./dashboard
+    ports:
+      - "8080:80"
+    depends_on:
+      - player-service
+      - leaderboard-service
+      - session-service
+
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+
+  grafana:
+    image: grafana/grafana:11.3.0
+    ports:
+      - "3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-admin}
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on:
+      - prometheus
+
+volumes:
+  postgres_data:

@@ -1,0 +1,83 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: session-service
+  namespace: gameops-staging
+  labels:
+    app: session-service
+spec:
+  replicas: 2
+  progressDeadlineSeconds: 60
+  revisionHistoryLimit: 5
+  selector:
+    matchLabels:
+      app: session-service
+  template:
+    metadata:
+      labels:
+        app: session-service
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/path: "/actuator/prometheus"
+        prometheus.io/port: "8083"
+    spec:
+      securityContext:
+        runAsNonRoot: true
+      containers:
+        - name: session-service
+          image: ghcr.io/gameops/session-service:sha-local
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8083
+          envFrom:
+            - configMapRef:
+                name: gameops-config
+          env:
+            - name: DB_URL
+              value: jdbc:postgresql://postgres:5432/session_db
+            - name: DB_USER
+              value: session_svc
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: gameops-secrets
+                  key: SESSION_DB_PASSWORD
+            - name: GAMEOPS_JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: gameops-secrets
+                  key: GAMEOPS_JWT_SECRET
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: 8083
+            initialDelaySeconds: 15
+            periodSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: 8083
+            initialDelaySeconds: 25
+            periodSeconds: 10
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 150m
+              memory: 320Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: session-service
+  namespace: gameops-staging
+spec:
+  selector:
+    app: session-service
+  ports:
+    - name: http
+      port: 8083
+      targetPort: 8083

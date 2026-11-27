@@ -1,0 +1,24 @@
+# Build & IDE
+target/
+.mvn/timing.properties
+*.iml
+.idea/
+.vscode/
+.settings/
+.classpath
+.project
+
+# Logs & Runtime
+*.log
+logs/
+.env
+*.pem
+*.key
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Test / Load Reports
+tests/load/results/
+coverage/
